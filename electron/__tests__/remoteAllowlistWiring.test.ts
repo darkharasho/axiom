@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 
 vi.mock('electron', () => ({
   app: { getPath: () => '/tmp/axiom-test-userdata', getVersion: () => '0.1.0', isPackaged: false },
@@ -10,14 +10,23 @@ vi.mock('electron-updater', () => ({ autoUpdater: { on: vi.fn() } }))
 vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 import { setRemoteAllowlist, checkAppearedAfter } from '../ipc-handlers'
+import { APP_META } from '../apps'
 import type { RemoteAllowlist } from '../remoteAllowlist'
+
+// No public app is gated today, so gate one (axivale) for these tests: the
+// remote allowlist only decides visibility for an app with an allowlist that
+// isn't private. ipc-handlers reads this same APP_META object.
+const GATED = 'axivale' as const
+const realMeta = APP_META[GATED]
+beforeAll(() => { APP_META[GATED] = { ...realMeta, allowlist: ['darkharasho'] } as typeof realMeta })
+afterAll(() => { APP_META[GATED] = realMeta })
 
 function stub(allowed: boolean) {
   const listeners: (() => void)[] = []
   const r: RemoteAllowlist & { fire(): void; allowed: boolean } = {
     allowed,
     setGithubId: async () => {},
-    allows(id) { return this.allowed && id === 'axidps' },
+    allows(id) { return this.allowed && id === GATED },
     onChange(fn) { listeners.push(fn); return () => {} },
     fire() { listeners.forEach(l => l()) },
   }
@@ -41,13 +50,13 @@ describe('remote allowlist wiring', () => {
     const check = vi.fn()
     setRemoteAllowlist(r, win, { checkAppeared: check })
     r.fire()
-    expect(lastIds(send)).not.toContain('axidps')
+    expect(lastIds(send)).not.toContain(GATED)
     expect(check).not.toHaveBeenCalled()
     r.allowed = true
     r.fire()
-    expect(lastIds(send)).toContain('axidps')
+    expect(lastIds(send)).toContain(GATED)
     expect(check).toHaveBeenCalledTimes(1)
-    expect(check).toHaveBeenCalledWith(['axidps'])
+    expect(check).toHaveBeenCalledWith([GATED])
   })
 
   it('a removed tester loses the app on the next push', () => {
@@ -55,10 +64,10 @@ describe('remote allowlist wiring', () => {
     const { send, win } = fakeWin()
     setRemoteAllowlist(r, win, { checkAppeared: vi.fn() })
     r.fire()
-    expect(lastIds(send)).toContain('axidps')
+    expect(lastIds(send)).toContain(GATED)
     r.allowed = false
     r.fire()
-    expect(lastIds(send)).not.toContain('axidps')
+    expect(lastIds(send)).not.toContain(GATED)
   })
 
   it("every change also refreshes the tray dot, so a removed app's update stops showing at once", () => {

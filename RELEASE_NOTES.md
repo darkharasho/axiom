@@ -1,5 +1,11 @@
 # Release Notes
 
+Version v0.8.0 — November 29, 2026
+
+## Changes
+
+- AxiDPS is now available to everyone. It's a WvW combat meter, log recorder and plugin overlay for Guild Wars 2, and you can install it from the app list.
+
 Version v0.7.9 — November 28, 2026
 
 ## Changes
