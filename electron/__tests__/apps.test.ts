@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { APP_META, isInstallable, isAppVisible, visibleAppStates } from '../apps'
 
 describe('axivale registry entry', () => {
@@ -33,14 +33,20 @@ describe('axiroster registry entry', () => {
 })
 
 describe('isAppVisible', () => {
-  it('shows a gated app when the remote allowlist allows the user', () => { expect(isAppVisible(APP_META.axidps, 'someone', true)).toBe(true) })
-  it('hides a gated app when the remote allowlist does not allow the user', () => { expect(isAppVisible(APP_META.axidps, 'someone')).toBe(false) })
+  // No public app is gated today, so a gated, non-private fixture stands in for one.
+  const gatedApp = { ...APP_META.axivale, allowlist: ['darkharasho', 'gw2dui'] } as typeof APP_META.axivale
+  const realAxivale = APP_META.axivale
+  afterEach(() => { APP_META.axivale = realAxivale })
+
+  it('shows a gated app when the remote allowlist allows the user', () => { expect(isAppVisible(gatedApp, 'someone', true)).toBe(true) })
+  it('hides a gated app when the remote allowlist does not allow the user', () => { expect(isAppVisible(gatedApp, 'someone')).toBe(false) })
   it('never shows a private app through the remote allowlist', () => { expect(isAppVisible(APP_META.axiadmin, 'someone', true)).toBe(false) })
   it('visibleAppStates passes the remote answer per app', () => {
-    expect(visibleAppStates([{ id: 'axidps' as const }], 'someone', id => id === 'axidps')).toEqual([{ id: 'axidps' }])
-    expect(visibleAppStates([{ id: 'axidps' as const }], 'someone')).toEqual([])
+    // visibleAppStates looks apps up in APP_META, so gate the entry there for this test.
+    APP_META.axivale = gatedApp
+    expect(visibleAppStates([{ id: 'axivale' as const }], 'someone', id => id === 'axivale')).toEqual([{ id: 'axivale' }])
+    expect(visibleAppStates([{ id: 'axivale' as const }], 'someone')).toEqual([])
   })
-  const gatedApp = { ...APP_META.axivale, allowlist: ['darkharasho', 'gw2dui'] } as typeof APP_META.axivale
   it('hides a gated app from a login not on its allowlist', () => { expect(isAppVisible(gatedApp, 'randomuser')).toBe(false) })
   it('hides a gated app when signed out (null)', () => { expect(isAppVisible(gatedApp, null)).toBe(false) })
   it('shows a gated app to an allowlisted login', () => { expect(isAppVisible(gatedApp, 'gw2dui')).toBe(true) })
@@ -55,27 +61,35 @@ describe('isAppVisible', () => {
     expect(isAppVisible(APP_META.axistream, null)).toBe(true)
   })
 
-  it('gates only axiadmin and axidps', () => {
+  it('shows axidps to everyone, including signed out', () => {
+    // AxiDPS was gated to an allowlist while it shipped rc builds. It went
+    // generally available in AxiDPS 1.0.
+    expect(isAppVisible(APP_META.axidps, 'darkharasho')).toBe(true)
+    expect(isAppVisible(APP_META.axidps, 'randomuser')).toBe(true)
+    expect(isAppVisible(APP_META.axidps, null)).toBe(true)
+  })
+
+  it('gates only axiadmin', () => {
     const gated = Object.values(APP_META).filter(m => 'allowlist' in m && m.allowlist != null)
-    expect(gated.map(m => m.id)).toEqual(['axiadmin', 'axidps'])
+    expect(gated.map(m => m.id)).toEqual(['axiadmin'])
   })
 })
 
 describe('axidps registry entry', () => {
-  it('is visible to darkharasho only', () => {
+  it('is installable and generally available (not private)', () => {
     const m = APP_META.axidps
     if (!isInstallable(m)) throw new Error('expected installable')
     expect(m.repo).toBe('darkharasho/axidps')
     expect(m.configDir).toBe('axidps')
-    expect(isAppVisible(m, null)).toBe(false)
-    expect(isAppVisible(m, 'randomuser')).toBe(false)
-    expect(isAppVisible(m, 'darkharasho')).toBe(true)
+    expect(m.allowlist).toBeUndefined()
+    expect(m.private).toBeFalsy()
+    expect(m.native).toBe(true)
   })
 
-  it('tracks rc builds: it only ships prereleases', () => {
+  it('tracks stable releases: prereleases only with the global setting', () => {
     const m = APP_META.axidps
     if (!isInstallable(m)) throw new Error('expected installable')
-    expect(m.prerelease).toBe(true)
+    expect(m.prerelease).toBeFalsy()
   })
 
   it('asset patterns match the release names', () => {
