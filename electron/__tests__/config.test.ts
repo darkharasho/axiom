@@ -56,4 +56,19 @@ describe('config', () => {
     setInstalledVersion('axibridge', '2.5.11')
     expect(readConfig().apps.axibridge.installedVersion).toBe('2.5.11')
   })
+
+  it('stores the per-app auto-update opt-in', async () => {
+    const { setAppAutoUpdate, readConfig } = await import('../config')
+    expect(readConfig().apps.axibridge.autoUpdate).toBeFalsy()
+    setAppAutoUpdate('axibridge', true)
+    expect(readConfig().apps.axibridge.autoUpdate).toBe(true)
+  })
+
+  // Every install and check rewrites the app's entry; the opt-in must survive it.
+  it('keeps the auto-update opt-in when the installed version changes', async () => {
+    const { setAppAutoUpdate, setInstalledVersion, readConfig } = await import('../config')
+    setAppAutoUpdate('axibridge', true)
+    setInstalledVersion('axibridge', '2.5.12')
+    expect(readConfig().apps.axibridge.autoUpdate).toBe(true)
+  })
 })

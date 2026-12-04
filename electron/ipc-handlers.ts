@@ -5,7 +5,8 @@ import type { BrowserWindow } from 'electron'
 import type { AppId, InstallableAppId, AppState, ArcdpsState, ReleaseInfo } from './shared/types'
 import { APP_META, isInstallable, isAppVisible, visibleAppStates, type AppMeta } from './apps'
 import type { RemoteAllowlist } from './remoteAllowlist'
-import { readConfig, patchConfig, setInstalledVersion } from './config'
+import { readConfig, patchConfig, setInstalledVersion, setAppAutoUpdate } from './config'
+import { pickAutoUpdates } from './autoUpdate'
 import { checkLatestRelease, fetchLatestRelease, rateLimitMessage } from './github'
 import { resolvePrivateRelease, AuthFailureLatch, signInAgainMessage } from './privateRelease'
 import { assetDownloadHeaders } from './tokenScope'
@@ -283,7 +284,9 @@ async function doCheckUpdates(win: BrowserWindow): Promise<void> {
       const curr = appStates[appId]
       const hadUpdate = appHasUpdate(prev?.installedVersion, prev?.latestVersion)
       const hasUpdate = appHasUpdate(curr?.installedVersion, curr?.latestVersion)
-      if (!hadUpdate && hasUpdate) {
+      // An opted-in app is about to update itself; doAutoUpdates announces that.
+      const auto = id !== 'axitools' && cfg.apps[appId as InstallableAppId]?.autoUpdate === true
+      if (!hadUpdate && hasUpdate && !auto) {
         new Notification({
           title: 'AxiOM — Update Available',
           body: `${curr.id} ${curr.latestVersion} is available`,
@@ -291,6 +294,10 @@ async function doCheckUpdates(win: BrowserWindow): Promise<void> {
       }
     }
   }
+
+  // Not awaited: installs take minutes, and the check's callers only want the
+  // versions. Each finished install redraws the tray dot itself.
+  void runAutoUpdates(win)
 }
 
 function buildInitialStates(): Record<AppId, AppState> {
@@ -307,6 +314,7 @@ function buildInitialStates(): Record<AppId, AppState> {
       latestVersion: null,
       downloadUrl: null,
       status: 'idle',
+      autoUpdate: isInstallable(meta) ? cfg.apps[appId as InstallableAppId]?.autoUpdate === true : undefined,
     }
   }
   return states as Record<AppId, AppState>
@@ -369,7 +377,118 @@ function setState(win: BrowserWindow, appId: AppId, patch: Partial<AppState>, fr
   pushStates(win)
 }
 
+/**
+ * Install or update one app: the Update button and unattended updates both land
+ * here. Resolves once the app is idle again; check its state for the outcome.
+ */
+async function installApp(win: BrowserWindow, appId: InstallableAppId): Promise<void> {
+  const meta = APP_META[appId]
+  if (!isInstallable(meta)) return
+  if (!visible(meta)) return
+  const { downloadUrl } = appStates[appId]
+  if (!downloadUrl) return
+  if (isAppBusy(appStates[appId].status)) return
+
+  const isUpdate = !!appStates[appId].installedVersion
+
+  // Private entries download through the asset API with the user's token;
+  // public downloads stay anonymous (assetDownloadHeaders returns undefined).
+  // Token captured once: the install awaits for a long time, and the live
+  // value may be a different (or no) sign-in by the time it fails.
+  const installToken = githubToken
+  const headers = assetDownloadHeaders(downloadUrl, installToken)
+  if (meta.private && !headers) {
+    setState(win, appId, { notice: signInAgainMessage(meta.name) })
+    return
+  }
+  // A private asset's API url ends in a numeric id, so the real filename must
+  // come from the release check; never fall back to the url basename.
+  if (meta.private && !assetNames[appId]) {
+    setState(win, appId, { notice: `Couldn't find the ${meta.name} download. Check for updates and try again.` })
+    return
+  }
+  const dl: DownloadOpts = { headers, filename: meta.private ? assetNames[appId] : undefined }
+
+  if (process.platform === 'linux' && !isUpdate && !isGearLeverInstalled()) {
+    setState(win, appId, { gearLeverMissing: true })
+    return
+  }
+
+  setState(win, appId, { status: 'downloading', downloadProgress: { percent: 0, bytesReceived: 0, totalBytes: 0 } })
+  try {
+    if (process.platform === 'win32') {
+      await installWindows(
+        downloadUrl,
+        (p) => setState(win, appId, { downloadProgress: p }),
+        () => setState(win, appId, { status: 'installing', downloadProgress: undefined }),
+        dl,
+      )
+      const newVersion = appStates[appId].latestVersion
+      setInstalledVersion(appId, newVersion)
+      writeAxiomVersionFile(meta.configDir, newVersion)
+      setState(win, appId, { status: 'idle', installedVersion: newVersion, notice: undefined })
+    } else {
+      setState(win, appId, { status: 'installing' })
+      if (isUpdate) {
+        await updateLinux(meta.name, appId, downloadUrl, (p) => setState(win, appId, { downloadProgress: p }), dl)
+      } else {
+        const appImagePath = await installLinux(downloadUrl, (p) => setState(win, appId, { downloadProgress: p }), dl)
+        openInGearLever(appImagePath)
+      }
+      if (runsWithGame(appId)) setUpAfterLinuxInstall(findInstalledAppImage(meta.name))
+      const newVersion = appStates[appId].latestVersion
+      setInstalledVersion(appId, newVersion)
+      writeAxiomVersionFile(meta.configDir, newVersion)
+      setState(win, appId, { status: 'idle', installedVersion: newVersion, downloadProgress: undefined, notice: undefined })
+    }
+    onAppsChanged?.()
+  } catch (err) {
+    // Only the first hop (the api.github.com asset request) says anything
+    // about our token; a failure at the storage host does not.
+    if (meta.private && err instanceof HttpStatusError && err.hop === 0 && (err.status === 401 || err.status === 404)) {
+      if (installToken) privateAuthLatch.trip(appId, installToken)
+      setState(win, appId, { status: 'idle', downloadProgress: undefined, downloadUrl: null, notice: signInAgainMessage(meta.name) })
+      return
+    }
+    setState(win, appId, { status: 'error', errorMessage: String(err) })
+  }
+}
+
+let autoUpdateWin: BrowserWindow | null = null
+const autoUpdates = singleFlight(() => doAutoUpdates(autoUpdateWin!))
+
+/** Install every opted-in app's waiting update, one at a time. Safe to call often. */
+export function runAutoUpdates(win: BrowserWindow): Promise<void> {
+  autoUpdateWin = win
+  return autoUpdates()
+}
+
+async function doAutoUpdates(win: BrowserWindow): Promise<void> {
+  const cfg = readConfig()
+  const ids = pickAutoUpdates(visibleStates(), id => cfg.apps[id]?.autoUpdate === true)
+  for (const appId of ids) {
+    const meta = APP_META[appId]
+    if (!isInstallable(meta)) continue
+    // The poll's isRunning can lag a launch by a few seconds; ask again right
+    // before replacing files. A running app is retried when it closes.
+    if (await isProcessRunning(meta.name, { exact: meta.native })) continue
+    const target = appStates[appId].latestVersion
+    log.info(`[auto-update] ${appId} ${appStates[appId].installedVersion} -> ${target}`)
+    await installApp(win, appId)
+    const after = appStates[appId]
+    const ok = after.status === 'idle' && after.installedVersion === target
+    log.info(`[auto-update] ${appId} ${ok ? 'updated' : `failed: ${after.errorMessage ?? after.notice ?? 'unknown'}`}`)
+    if (ok && readConfig().notifyOnUpdates && Notification.isSupported()) {
+      new Notification({ title: 'AxiOM — App Updated', body: `${meta.name} updated to ${target}` }).show()
+    }
+  }
+}
+
+// Redraws the tray dot after an install; set by registerIpcHandlers.
+let onAppsChanged: (() => void) | undefined
+
 export function registerIpcHandlers(win: BrowserWindow, onCheckComplete?: () => void, onIdentityChanged?: () => void): void {
+  onAppsChanged = onCheckComplete
   void (async () => {
     try {
       const store = await getIdentityStore()
@@ -628,77 +747,14 @@ export function registerIpcHandlers(win: BrowserWindow, onCheckComplete?: () => 
     }
   })
 
-  ipcMain.handle('axiom:install', async (_e, appId: InstallableAppId) => {
-    const meta = APP_META[appId]
-    if (!isInstallable(meta)) return
-    if (!visible(meta)) return
-    const { downloadUrl } = appStates[appId]
-    if (!downloadUrl) return
-    if (isAppBusy(appStates[appId].status)) return
+  ipcMain.handle('axiom:install', (_e, appId: InstallableAppId) => installApp(win, appId))
 
-    const isUpdate = !!appStates[appId].installedVersion
-
-    // Private entries download through the asset API with the user's token;
-    // public downloads stay anonymous (assetDownloadHeaders returns undefined).
-    // Token captured once: the install awaits for a long time, and the live
-    // value may be a different (or no) sign-in by the time it fails.
-    const installToken = githubToken
-    const headers = assetDownloadHeaders(downloadUrl, installToken)
-    if (meta.private && !headers) {
-      setState(win, appId, { notice: signInAgainMessage(meta.name) })
-      return
-    }
-    // A private asset's API url ends in a numeric id, so the real filename must
-    // come from the release check; never fall back to the url basename.
-    if (meta.private && !assetNames[appId]) {
-      setState(win, appId, { notice: `Couldn't find the ${meta.name} download. Check for updates and try again.` })
-      return
-    }
-    const dl: DownloadOpts = { headers, filename: meta.private ? assetNames[appId] : undefined }
-
-    if (process.platform === 'linux' && !isUpdate && !isGearLeverInstalled()) {
-      setState(win, appId, { gearLeverMissing: true })
-      return
-    }
-
-    setState(win, appId, { status: 'downloading', downloadProgress: { percent: 0, bytesReceived: 0, totalBytes: 0 } })
-    try {
-      if (process.platform === 'win32') {
-        await installWindows(
-          downloadUrl,
-          (p) => setState(win, appId, { downloadProgress: p }),
-          () => setState(win, appId, { status: 'installing', downloadProgress: undefined }),
-          dl,
-        )
-        const newVersion = appStates[appId].latestVersion
-        setInstalledVersion(appId, newVersion)
-        writeAxiomVersionFile(meta.configDir, newVersion)
-        setState(win, appId, { status: 'idle', installedVersion: newVersion, notice: undefined })
-      } else {
-        setState(win, appId, { status: 'installing' })
-        if (isUpdate) {
-          await updateLinux(meta.name, appId, downloadUrl, (p) => setState(win, appId, { downloadProgress: p }), dl)
-        } else {
-          const appImagePath = await installLinux(downloadUrl, (p) => setState(win, appId, { downloadProgress: p }), dl)
-          openInGearLever(appImagePath)
-        }
-        if (runsWithGame(appId)) setUpAfterLinuxInstall(findInstalledAppImage(meta.name))
-        const newVersion = appStates[appId].latestVersion
-        setInstalledVersion(appId, newVersion)
-        writeAxiomVersionFile(meta.configDir, newVersion)
-        setState(win, appId, { status: 'idle', installedVersion: newVersion, downloadProgress: undefined, notice: undefined })
-      }
-      onCheckComplete?.()
-    } catch (err) {
-      // Only the first hop (the api.github.com asset request) says anything
-      // about our token; a failure at the storage host does not.
-      if (meta.private && err instanceof HttpStatusError && err.hop === 0 && (err.status === 401 || err.status === 404)) {
-        if (installToken) privateAuthLatch.trip(appId, installToken)
-        setState(win, appId, { status: 'idle', downloadProgress: undefined, downloadUrl: null, notice: signInAgainMessage(meta.name) })
-        return
-      }
-      setState(win, appId, { status: 'error', errorMessage: String(err) })
-    }
+  ipcMain.handle('axiom:set-auto-update', (_e, appId: InstallableAppId, enabled: boolean) => {
+    if (!isInstallable(APP_META[appId])) return
+    setAppAutoUpdate(appId, enabled)
+    setState(win, appId, { autoUpdate: enabled })
+    // Opting in while an update is already waiting installs it now, not in 30 minutes.
+    if (enabled) void runAutoUpdates(win)
   })
 
   const AXITOOLS_INVITE_URL = 'https://discord.com/oauth2/authorize?client_id=1433732142629912626&permissions=8&integration_type=0&scope=bot'
@@ -995,8 +1051,11 @@ if ($proc) {
       const appId = id as AppId
       const running = await isProcessRunning(meta.name, { exact: isInstallable(meta) && meta.native })
       if (running !== appStates[appId].isRunning) {
+        const closed = appStates[appId].isRunning === true && !running
         setState(win, appId, { isRunning: running })
         activateHyperMode()
+        // An update held back while the app ran can go in now.
+        if (closed && appStates[appId].autoUpdate) void runAutoUpdates(win)
       }
     }))
   }

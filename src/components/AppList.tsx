@@ -44,6 +44,9 @@ export function AppList({ states, checking, selfUpdate, onOpenSettings, onOpenAr
       case 'uninstall':
         window.axiom.uninstall(appId as InstallableAppId)
         break
+      case 'toggle-auto-update':
+        window.axiom.setAutoUpdate(appId as InstallableAppId, !stateMap[appId]?.autoUpdate)
+        break
       case 'invite':
         window.axiom.launch(appId)
         break

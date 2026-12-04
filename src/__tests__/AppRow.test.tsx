@@ -102,4 +102,20 @@ describe('AppRow', () => {
     expect(screen.getByText('Sign in again to update AxiAdmin')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument()
   })
+
+  it('offers an Auto-update toggle in the menu that reflects the opt-in', () => {
+    const onAction = vi.fn()
+    render(<AppRow state={{ ...baseState, autoUpdate: true }} onAction={onAction} onInfo={vi.fn()} onRetry={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /more options/i }))
+    const item = screen.getByRole('menuitemcheckbox', { name: /auto-update/i })
+    expect(item).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(item)
+    expect(onAction).toHaveBeenCalledWith('toggle-auto-update', 'axibridge')
+  })
+
+  it('says an auto-update is waiting for a running app to close', () => {
+    const state: AppState = { ...baseState, latestVersion: '2.6.0', downloadUrl: 'https://example.com/a', autoUpdate: true, isRunning: true }
+    render(<AppRow state={state} onAction={vi.fn()} onInfo={vi.fn()} onRetry={vi.fn()} />)
+    expect(screen.getByText('v2.6.0 · updates when closed')).toBeInTheDocument()
+  })
 })

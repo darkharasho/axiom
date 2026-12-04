@@ -58,6 +58,7 @@ export interface AppState {
   downloadProgress?: DownloadProgress
   gearLeverMissing?: boolean
   isRunning?: boolean
+  autoUpdate?: boolean         // the user opted this app into unattended updates
 }
 
 export interface GithubAuthState {
@@ -70,6 +71,7 @@ export interface GithubAuthState {
 export interface ConfigApp {
   installedVersion: string | null
   lastChecked: string | null
+  autoUpdate?: boolean // install updates unattended; absent in older config files = off
 }
 
 export type ArcdpsPluginStatus =

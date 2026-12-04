@@ -33,6 +33,9 @@ contextBridge.exposeInMainWorld('axiom', {
   install: (appId: InstallableAppId): Promise<void> =>
     ipcRenderer.invoke('axiom:install', appId),
 
+  setAutoUpdate: (appId: InstallableAppId, enabled: boolean): Promise<void> =>
+    ipcRenderer.invoke('axiom:set-auto-update', appId, enabled),
+
   launch: (appId: AppId): Promise<void> =>
     ipcRenderer.invoke('axiom:launch', appId),
 

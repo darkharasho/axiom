@@ -42,8 +42,15 @@ export function patchConfig(patch: Partial<Config>): void {
 export function setInstalledVersion(appId: InstallableAppId, version: string | null): void {
   const cfg = readConfig()
   cfg.apps[appId] = {
+    ...cfg.apps[appId],
     installedVersion: version,
     lastChecked: new Date().toISOString(),
   }
+  writeConfig(cfg)
+}
+
+export function setAppAutoUpdate(appId: InstallableAppId, enabled: boolean): void {
+  const cfg = readConfig()
+  cfg.apps[appId] = { ...cfg.apps[appId], autoUpdate: enabled }
   writeConfig(cfg)
 }

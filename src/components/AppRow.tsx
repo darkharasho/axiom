@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react'
-import { Play, Download, ArrowUp, ExternalLink, Loader2, HelpCircle, RefreshCw, MoreHorizontal, Info, FolderOpen, Trash2, Maximize2 } from 'lucide-react'
+import { Play, Download, ArrowUp, ExternalLink, Loader2, HelpCircle, RefreshCw, MoreHorizontal, Info, FolderOpen, Trash2, Maximize2, Check } from 'lucide-react'
 import type { AppState, AppId, InstallableAppId } from '@shared/types'
 import { INSTALLED_VERSION_UNKNOWN, RUNS_WITH_GAME, appHasUpdate } from '@shared/types'
 import { APP_ICONS, APP_NAMES } from '../lib/appMeta'
@@ -10,7 +10,7 @@ import { GearLeverPrompt } from './GearLeverPrompt'
 // because the rows it opens between are 8px apart.
 const MENU_GAP = 5
 
-type ActionType = 'launch' | 'install' | 'update' | 'uninstall' | 'invite' | 'install-gear-lever' | 'open-gear-lever-flathub' | 'browse-files'
+type ActionType = 'launch' | 'install' | 'update' | 'uninstall' | 'toggle-auto-update' | 'invite' | 'install-gear-lever' | 'open-gear-lever-flathub' | 'browse-files'
 
 interface Props {
   state: AppState
@@ -20,7 +20,7 @@ interface Props {
 }
 
 export function AppRow({ state, onAction, onInfo, onRetry }: Props) {
-  const { id, installedVersion, latestVersion, downloadUrl, status, downloadProgress, gearLeverMissing, isRunning, notice } = state
+  const { id, installedVersion, latestVersion, downloadUrl, status, downloadProgress, gearLeverMissing, isRunning, notice, autoUpdate } = state
   const isBusy = status === 'downloading' || status === 'installing' || status === 'deleting'
   const [menuOpen, setMenuOpen] = useState(false)
   const [dropUp, setDropUp] = useState(false)
@@ -69,6 +69,8 @@ export function AppRow({ state, onAction, onInfo, onRetry }: Props) {
     if (status === 'error') return 'Error'
     if (id === 'axitools') return 'Discord Bot'
     if (notInstalled) return 'Not installed'
+    // Held back until the app closes; say so, or the waiting update looks forgotten.
+    if (hasUpdate && autoUpdate && isRunning) return `v${latestVersion} · updates when closed`
     if (hasUpdate) return `v${latestVersion} available`
     if (isRunning) return versionKnown ? `v${installedVersion} · running` : 'Running'
     if (withGame) return versionKnown ? `v${installedVersion} · starts with GW2` : 'Starts with GW2'
@@ -214,6 +216,11 @@ export function AppRow({ state, onAction, onInfo, onRetry }: Props) {
                 bottom: dropUp ? `calc(100% + ${MENU_GAP}px)` : 'auto',
               } as React.CSSProperties}>
               <MenuItem icon={<Info size={12} />} onClick={() => { onInfo(id); setMenuOpen(false) }}>Info</MenuItem>
+              <MenuItem
+                icon={<Check size={12} style={{ opacity: autoUpdate ? 1 : 0 }} />}
+                onClick={() => { onAction('toggle-auto-update', id); setMenuOpen(false) }}
+                checked={!!autoUpdate}
+              >Auto-update</MenuItem>
               <MenuItem icon={<FolderOpen size={12} />} onClick={() => { onAction('browse-files', id); setMenuOpen(false) }}>Browse local files</MenuItem>
               <MenuItem icon={<Trash2 size={12} />} danger onClick={() => { onAction('uninstall', id); setMenuOpen(false) }}>Uninstall</MenuItem>
             </div>
@@ -228,9 +235,13 @@ export function AppRow({ state, onAction, onInfo, onRetry }: Props) {
   )
 }
 
-function MenuItem({ icon, children, onClick, danger }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void; danger?: boolean }) {
+function MenuItem({ icon, children, onClick, danger, checked }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void; danger?: boolean; checked?: boolean }) {
   return (
-    <button className={`ax-menu-item${danger ? ' ax-menu-item--danger' : ''}`} onClick={onClick}>
+    <button
+      className={`ax-menu-item${danger ? ' ax-menu-item--danger' : ''}`}
+      onClick={onClick}
+      {...(checked !== undefined ? { role: 'menuitemcheckbox', 'aria-checked': checked } : {})}
+    >
       {icon}
       {children}
     </button>
