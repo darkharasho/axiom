@@ -1,12 +1,10 @@
 # Release Notes
 
-Version v0.9.0 — December 4, 2026
+Version v0.10.0 — December 4, 2026
 
-## Auto-update
+## Auto-update all apps
 
-Each app now has an **Auto-update** option in its **⋯** menu. Turn it on and AxiOM downloads and installs that app's updates by itself whenever it finds one, no clicking needed. It's off by default, so nothing changes until you turn it on.
+Settings now has an **Auto-update all apps** switch. Turn it on and every Axi app updates by itself, including apps you install later, so you don't have to turn Auto-update on one app at a time.
 
-- If the app is open, AxiOM waits. The app's row says "updates when closed", and the update installs as soon as you close it.
-- With update notifications on, you get an "updated to vX" notification once it's done, instead of "update available".
-
-NOTE: This covers the Axi apps only. arcdps plugins still update with their Update button.
+- Open apps still wait and update as soon as you close them.
+- While it's on, each app's **Auto-update** menu item shows as on and greyed out. Turn the switch off and each app goes back to whatever you'd picked for it.
