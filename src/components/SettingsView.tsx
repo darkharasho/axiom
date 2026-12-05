@@ -84,6 +84,17 @@ export function SettingsView({ onBack }: Props) {
           />
         </SettingRow>
 
+        <SettingRow
+          label="Auto-update all apps"
+          note="Install app updates without asking; open apps update when closed"
+        >
+          <Toggle
+            id="auto-update-all"
+            checked={config.autoUpdateAll ?? false}
+            onChange={checked => updateConfig({ autoUpdateAll: checked })}
+          />
+        </SettingRow>
+
         <SettingRow label="Notify on updates">
           <Toggle
             id="notify-updates"

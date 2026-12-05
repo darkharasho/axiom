@@ -118,4 +118,15 @@ describe('AppRow', () => {
     render(<AppRow state={state} onAction={vi.fn()} onInfo={vi.fn()} onRetry={vi.fn()} />)
     expect(screen.getByText('v2.6.0 · updates when closed')).toBeInTheDocument()
   })
+
+  it('locks the Auto-update item while it is on for all apps', () => {
+    const onAction = vi.fn()
+    render(<AppRow state={{ ...baseState, autoUpdate: true, autoUpdateAll: true }} onAction={onAction} onInfo={vi.fn()} onRetry={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /more options/i }))
+    const item = screen.getByRole('menuitemcheckbox', { name: /auto-update/i })
+    expect(item).toHaveAttribute('aria-checked', 'true')
+    expect(item).toBeDisabled()
+    fireEvent.click(item)
+    expect(onAction).not.toHaveBeenCalled()
+  })
 })

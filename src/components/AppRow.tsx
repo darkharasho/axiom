@@ -20,7 +20,7 @@ interface Props {
 }
 
 export function AppRow({ state, onAction, onInfo, onRetry }: Props) {
-  const { id, installedVersion, latestVersion, downloadUrl, status, downloadProgress, gearLeverMissing, isRunning, notice, autoUpdate } = state
+  const { id, installedVersion, latestVersion, downloadUrl, status, downloadProgress, gearLeverMissing, isRunning, notice, autoUpdate, autoUpdateAll } = state
   const isBusy = status === 'downloading' || status === 'installing' || status === 'deleting'
   const [menuOpen, setMenuOpen] = useState(false)
   const [dropUp, setDropUp] = useState(false)
@@ -220,6 +220,8 @@ export function AppRow({ state, onAction, onInfo, onRetry }: Props) {
                 icon={<Check size={12} style={{ opacity: autoUpdate ? 1 : 0 }} />}
                 onClick={() => { onAction('toggle-auto-update', id); setMenuOpen(false) }}
                 checked={!!autoUpdate}
+                disabled={autoUpdateAll}
+                title={autoUpdateAll ? 'On for all apps in Settings' : undefined}
               >Auto-update</MenuItem>
               <MenuItem icon={<FolderOpen size={12} />} onClick={() => { onAction('browse-files', id); setMenuOpen(false) }}>Browse local files</MenuItem>
               <MenuItem icon={<Trash2 size={12} />} danger onClick={() => { onAction('uninstall', id); setMenuOpen(false) }}>Uninstall</MenuItem>
@@ -235,11 +237,13 @@ export function AppRow({ state, onAction, onInfo, onRetry }: Props) {
   )
 }
 
-function MenuItem({ icon, children, onClick, danger, checked }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void; danger?: boolean; checked?: boolean }) {
+function MenuItem({ icon, children, onClick, danger, checked, disabled, title }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void; danger?: boolean; checked?: boolean; disabled?: boolean; title?: string }) {
   return (
     <button
       className={`ax-menu-item${danger ? ' ax-menu-item--danger' : ''}`}
       onClick={onClick}
+      disabled={disabled}
+      title={title}
       {...(checked !== undefined ? { role: 'menuitemcheckbox', 'aria-checked': checked } : {})}
     >
       {icon}

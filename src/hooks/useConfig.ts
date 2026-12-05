@@ -7,6 +7,7 @@ const EMPTY_CONFIG: Config = {
   trayBadge: true,
   allowPrereleaseApps: false,
   allowPrereleasePlugins: false,
+  autoUpdateAll: false,
   apps: {
     axibridge: { installedVersion: null, lastChecked: null },
     axiforge:  { installedVersion: null, lastChecked: null },

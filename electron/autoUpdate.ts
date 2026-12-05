@@ -1,4 +1,4 @@
-import type { AppState, InstallableAppId } from './shared/types'
+import type { AppState, Config, InstallableAppId } from './shared/types'
 import { appHasUpdate } from './shared/types'
 import { isAppBusy } from './inFlight'
 
@@ -25,4 +25,9 @@ export function pickAutoUpdates(
       !isAppBusy(s.status),
     )
     .map(s => s.id)
+}
+
+/** Whether an app updates unattended: switched on for all apps, or for this one. */
+export function isAutoUpdateOn(cfg: Config, id: InstallableAppId): boolean {
+  return cfg.autoUpdateAll === true || cfg.apps[id]?.autoUpdate === true
 }

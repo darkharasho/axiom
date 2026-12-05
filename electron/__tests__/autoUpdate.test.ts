@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { AppState } from '../shared/types'
-import { pickAutoUpdates } from '../autoUpdate'
+import { pickAutoUpdates, isAutoUpdateOn } from '../autoUpdate'
+import { DEFAULT_CONFIG } from '../shared/types'
 
 function st(patch: Partial<AppState> & { id: AppState['id'] }): AppState {
   return {
@@ -48,5 +49,21 @@ describe('pickAutoUpdates', () => {
 
   it('never picks axitools', () => {
     expect(pickAutoUpdates([st({ id: 'axitools' })], on)).toEqual([])
+  })
+})
+
+describe('isAutoUpdateOn', () => {
+  it('follows the app\'s own opt-in when "all apps" is off', () => {
+    const cfg = structuredClone(DEFAULT_CONFIG)
+    cfg.apps.axibridge.autoUpdate = true
+    expect(isAutoUpdateOn(cfg, 'axibridge')).toBe(true)
+    expect(isAutoUpdateOn(cfg, 'axiforge')).toBe(false)
+  })
+
+  it('turns every app on when "all apps" is on, whatever its own choice', () => {
+    const cfg = { ...structuredClone(DEFAULT_CONFIG), autoUpdateAll: true }
+    cfg.apps.axiforge.autoUpdate = false
+    expect(isAutoUpdateOn(cfg, 'axibridge')).toBe(true)
+    expect(isAutoUpdateOn(cfg, 'axiforge')).toBe(true)
   })
 })

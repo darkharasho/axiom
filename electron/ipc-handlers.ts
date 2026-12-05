@@ -6,7 +6,7 @@ import type { AppId, InstallableAppId, AppState, ArcdpsState, ReleaseInfo } from
 import { APP_META, isInstallable, isAppVisible, visibleAppStates, type AppMeta } from './apps'
 import type { RemoteAllowlist } from './remoteAllowlist'
 import { readConfig, patchConfig, setInstalledVersion, setAppAutoUpdate } from './config'
-import { pickAutoUpdates } from './autoUpdate'
+import { pickAutoUpdates, isAutoUpdateOn } from './autoUpdate'
 import { checkLatestRelease, fetchLatestRelease, rateLimitMessage } from './github'
 import { resolvePrivateRelease, AuthFailureLatch, signInAgainMessage } from './privateRelease'
 import { assetDownloadHeaders } from './tokenScope'
@@ -285,7 +285,7 @@ async function doCheckUpdates(win: BrowserWindow): Promise<void> {
       const hadUpdate = appHasUpdate(prev?.installedVersion, prev?.latestVersion)
       const hasUpdate = appHasUpdate(curr?.installedVersion, curr?.latestVersion)
       // An opted-in app is about to update itself; doAutoUpdates announces that.
-      const auto = id !== 'axitools' && cfg.apps[appId as InstallableAppId]?.autoUpdate === true
+      const auto = id !== 'axitools' && isAutoUpdateOn(cfg, appId as InstallableAppId)
       if (!hadUpdate && hasUpdate && !auto) {
         new Notification({
           title: 'AxiOM — Update Available',
@@ -314,7 +314,8 @@ function buildInitialStates(): Record<AppId, AppState> {
       latestVersion: null,
       downloadUrl: null,
       status: 'idle',
-      autoUpdate: isInstallable(meta) ? cfg.apps[appId as InstallableAppId]?.autoUpdate === true : undefined,
+      autoUpdate: isInstallable(meta) ? isAutoUpdateOn(cfg, appId as InstallableAppId) : undefined,
+      autoUpdateAll: isInstallable(meta) ? cfg.autoUpdateAll : undefined,
     }
   }
   return states as Record<AppId, AppState>
@@ -465,7 +466,7 @@ export function runAutoUpdates(win: BrowserWindow): Promise<void> {
 
 async function doAutoUpdates(win: BrowserWindow): Promise<void> {
   const cfg = readConfig()
-  const ids = pickAutoUpdates(visibleStates(), id => cfg.apps[id]?.autoUpdate === true)
+  const ids = pickAutoUpdates(visibleStates(), id => isAutoUpdateOn(cfg, id))
   for (const appId of ids) {
     const meta = APP_META[appId]
     if (!isInstallable(meta)) continue
@@ -604,6 +605,16 @@ export function registerIpcHandlers(win: BrowserWindow, onCheckComplete?: () => 
   ipcMain.handle('axiom:set-config', (_e, patch: Partial<ReturnType<typeof readConfig>>) => {
     patchConfig(patch)
     if ('trayBadge' in patch) onCheckComplete?.()
+    if ('autoUpdateAll' in patch) {
+      const cfg = readConfig()
+      for (const [id, meta] of Object.entries(APP_META)) {
+        if (!isInstallable(meta)) continue
+        const appId = id as InstallableAppId
+        setState(win, appId, { autoUpdate: isAutoUpdateOn(cfg, appId), autoUpdateAll: cfg.autoUpdateAll })
+      }
+      // Switching it on installs any update already waiting.
+      if (cfg.autoUpdateAll) void runAutoUpdates(win)
+    }
     return readConfig()
   })
 
@@ -752,7 +763,7 @@ export function registerIpcHandlers(win: BrowserWindow, onCheckComplete?: () => 
   ipcMain.handle('axiom:set-auto-update', (_e, appId: InstallableAppId, enabled: boolean) => {
     if (!isInstallable(APP_META[appId])) return
     setAppAutoUpdate(appId, enabled)
-    setState(win, appId, { autoUpdate: enabled })
+    setState(win, appId, { autoUpdate: isAutoUpdateOn(readConfig(), appId) })
     // Opting in while an update is already waiting installs it now, not in 30 minutes.
     if (enabled) void runAutoUpdates(win)
   })

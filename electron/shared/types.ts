@@ -58,7 +58,8 @@ export interface AppState {
   downloadProgress?: DownloadProgress
   gearLeverMissing?: boolean
   isRunning?: boolean
-  autoUpdate?: boolean         // the user opted this app into unattended updates
+  autoUpdate?: boolean         // updates install unattended (this app's opt-in, or autoUpdateAll)
+  autoUpdateAll?: boolean      // on because of the Settings switch for every app; the per-app item is locked
 }
 
 export interface GithubAuthState {
@@ -130,6 +131,9 @@ export interface Config {
   // running rc builds of the AxiOM apps, or the reverse.
   allowPrereleaseApps: boolean
   allowPrereleasePlugins: boolean
+  // Unattended updates for every Axi app, including ones installed later. While
+  // on it overrides each app's own autoUpdate, which comes back when it's off.
+  autoUpdateAll: boolean
   apps: Record<InstallableAppId, ConfigApp>
   arcdps: ConfigArcdps
 }
@@ -149,6 +153,7 @@ export const DEFAULT_CONFIG: Config = {
   trayBadge: true,
   allowPrereleaseApps: false,
   allowPrereleasePlugins: false,
+  autoUpdateAll: false,
   apps: {
     axibridge: { installedVersion: null, lastChecked: null },
     axiforge:  { installedVersion: null, lastChecked: null },
