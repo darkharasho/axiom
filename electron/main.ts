@@ -82,11 +82,34 @@ function updateTrayIcon() {
   tray?.setImage(getAppIcon(badge).resize({ width: 16, height: 16 }))
 }
 
+// Only one AxiOM at a time: a second launch hands off to the running
+// instance (which opens its popup) and exits before creating a tray icon.
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (win && tray) {
+      if (!win.isVisible()) showWindowNearTray(win, screen.getCursorScreenPoint(), tray.getBounds())
+      win.focus()
+      return
+    }
+    // Blocked/early-startup state: surface whatever window exists.
+    const existing = electron.BrowserWindow.getAllWindows()[0]
+    if (existing) {
+      if (existing.isMinimized()) existing.restore()
+      existing.show()
+      existing.focus()
+    }
+  })
+}
+
 app.on('window-all-closed', () => {
   // Intentionally do nothing — keep the app running as a tray app
 })
 
 app.whenReady().then(async () => {
+  if (!gotSingleInstanceLock) return
   // Access check first: when blocked, only the block screen exists. No popup,
   // tray, IPC handlers (install/launch/uninstall) or update checks are created.
   let access: Awaited<ReturnType<typeof startAccess>> | null = null
