@@ -129,4 +129,13 @@ describe('AppRow', () => {
     fireEvent.click(item)
     expect(onAction).not.toHaveBeenCalled()
   })
+
+  it('checks just this app for updates from the menu', () => {
+    const onAction = vi.fn()
+    render(<AppRow state={baseState} onAction={onAction} onInfo={vi.fn()} onRetry={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /more options/i }))
+    fireEvent.click(screen.getByRole('button', { name: /check for updates/i }))
+    expect(onAction).toHaveBeenCalledWith('check-update', 'axibridge')
+    expect(screen.queryByRole('button', { name: /check for updates/i })).not.toBeInTheDocument()
+  })
 })

@@ -5,7 +5,7 @@ interface AssetPattern {
   linux: RegExp
 }
 
-interface InstallableAppMeta {
+export interface InstallableAppMeta {
   id: InstallableAppId
   name: string
   repo: string

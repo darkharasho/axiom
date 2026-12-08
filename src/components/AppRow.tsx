@@ -10,7 +10,7 @@ import { GearLeverPrompt } from './GearLeverPrompt'
 // because the rows it opens between are 8px apart.
 const MENU_GAP = 5
 
-type ActionType = 'launch' | 'install' | 'update' | 'uninstall' | 'toggle-auto-update' | 'invite' | 'install-gear-lever' | 'open-gear-lever-flathub' | 'browse-files'
+type ActionType = 'launch' | 'install' | 'update' | 'uninstall' | 'toggle-auto-update' | 'invite' | 'install-gear-lever' | 'open-gear-lever-flathub' | 'browse-files' | 'check-update'
 
 interface Props {
   state: AppState
@@ -223,6 +223,7 @@ export function AppRow({ state, onAction, onInfo, onRetry }: Props) {
                 disabled={autoUpdateAll}
                 title={autoUpdateAll ? 'On for all apps in Settings' : undefined}
               >Auto-update</MenuItem>
+              <MenuItem icon={<RefreshCw size={12} />} onClick={() => { onAction('check-update', id); setMenuOpen(false) }}>Check for updates</MenuItem>
               <MenuItem icon={<FolderOpen size={12} />} onClick={() => { onAction('browse-files', id); setMenuOpen(false) }}>Browse local files</MenuItem>
               <MenuItem icon={<Trash2 size={12} />} danger onClick={() => { onAction('uninstall', id); setMenuOpen(false) }}>Uninstall</MenuItem>
             </div>

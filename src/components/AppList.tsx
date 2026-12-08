@@ -56,6 +56,9 @@ export function AppList({ states, checking, selfUpdate, onOpenSettings, onOpenAr
       case 'open-gear-lever-flathub':
         window.axiom.openGearLeverFlathub()
         break
+      case 'check-update':
+        window.axiom.checkAppUpdate(appId as InstallableAppId)
+        break
       case 'browse-files':
         window.axiom.browseFiles(appId as Parameters<typeof window.axiom.browseFiles>[0])
         break

@@ -10,6 +10,7 @@ declare global {
       getAutoStart: () => Promise<boolean>
       setAutoStart: (enabled: boolean) => Promise<void>
       checkUpdates: () => Promise<void>
+      checkAppUpdate: (appId: InstallableAppId) => Promise<void>
       install: (appId: InstallableAppId) => Promise<void>
       setAutoUpdate: (appId: InstallableAppId, enabled: boolean) => Promise<void>
       launch: (appId: AppId) => Promise<void>

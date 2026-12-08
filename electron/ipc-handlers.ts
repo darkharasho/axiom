@@ -3,7 +3,7 @@ import { autoUpdater } from 'electron-updater'
 import log from 'electron-log'
 import type { BrowserWindow } from 'electron'
 import type { AppId, InstallableAppId, AppState, ArcdpsState, ReleaseInfo } from './shared/types'
-import { APP_META, isInstallable, isAppVisible, visibleAppStates, type AppMeta } from './apps'
+import { APP_META, isInstallable, isAppVisible, visibleAppStates, type AppMeta, type InstallableAppMeta } from './apps'
 import type { RemoteAllowlist } from './remoteAllowlist'
 import { readConfig, patchConfig, setInstalledVersion, setAppAutoUpdate } from './config'
 import { pickAutoUpdates, isAutoUpdateOn } from './autoUpdate'
@@ -196,6 +196,96 @@ export function runCheckUpdates(win: BrowserWindow): Promise<void> {
   return checkUpdates()
 }
 
+/**
+ * Check one app's latest release and write it back. Skips an app that's
+ * mid-install: overwriting its status with 'checking'/'idle' hides the progress
+ * bar and re-shows the Update button. `before` is the app's state before this
+ * check, used to keep the last good result when GitHub rate-limits us.
+ */
+async function checkOneApp(
+  win: BrowserWindow,
+  appId: AppId,
+  meta: InstallableAppMeta,
+  before: AppState | undefined,
+  allowPrereleaseApps: boolean,
+): Promise<void> {
+  if (isAppBusy(appStates[appId].status)) return
+  const token = appWrites.begin()
+  setState(win, appId, { status: 'checking' }, true)
+  const platform = process.platform === 'win32' ? 'win' : 'linux'
+  const pattern = meta.assetPattern[platform]
+  let release: ReleaseInfo | null
+  let notice: string | undefined
+  if (meta.private) {
+    const checked = await resolvePrivateRelease({
+      appId, name: meta.name, repo: meta.repo, assetPattern: pattern,
+      token: githubToken, scopes: githubScopes, latch: privateAuthLatch,
+    })
+    release = checked.release
+    notice = checked.notice
+  } else {
+    const checked = await checkLatestRelease(meta.repo, pattern, { includePrerelease: allowPrereleaseApps || meta.prerelease === true, token: githubToken })
+    if (checked.kind === 'rate-limited') {
+      // A refused check learned nothing: keep the update the last good check
+      // found, and say why this one came back empty-handed.
+      release = before?.latestVersion && before.downloadUrl ? { version: before.latestVersion, downloadUrl: before.downloadUrl } : null
+      notice = rateLimitMessage(checked.resetAt, githubToken != null)
+    } else {
+      release = checked.kind === 'ok' ? checked.release : null
+    }
+  }
+  const detected = await detectInstalled(meta.name, meta.configDir)
+  // The fetches above took seconds. If the user hit Install or Update in that
+  // window this whole result is stale — bail before it can write the version
+  // it saw back over the one the install just recorded.
+  if (appWrites.touchedSince(token)(appId)) return
+  // Kept in step with the downloadUrl set below: a check with no matching
+  // release must not leave an older asset name for install to pick up.
+  if (release?.assetName) assetNames[appId as InstallableAppId] = release.assetName
+  else delete assetNames[appId as InstallableAppId]
+  const cfg = readConfig()
+  const stored = cfg.apps[appId as InstallableAppId]?.installedVersion ?? null
+
+  // A generically-named AppImage (e.g. a manual `axivale.appimage`) yields the
+  // unknown-version sentinel. If that exact file is the current release asset,
+  // pin the installed version to the release and persist it so later checks are
+  // instant and the app tracks updates like every other one.
+  let installedVersion = resolveInstalledVersion(detected.version, stored)
+  if (
+    detected.version === INSTALLED_VERSION_UNKNOWN &&
+    detected.appImagePath &&
+    release &&
+    appImageMatchesAsset(detected.appImagePath, release.assetSize, release.assetDigest)
+  ) {
+    installedVersion = release.version
+    setInstalledVersion(appId as InstallableAppId, release.version)
+    writeAxiomVersionFile(meta.configDir, release.version)
+  } else if (detected.version !== INSTALLED_VERSION_UNKNOWN) {
+    setInstalledVersion(appId as InstallableAppId, installedVersion)
+  }
+  setState(win, appId, {
+    status: 'idle',
+    installedVersion,
+    latestVersion: release?.version ?? null,
+    downloadUrl: release?.downloadUrl ?? null,
+    notice,
+  }, true)
+}
+
+/**
+ * Check a single app, from its row's menu. A full check already running covers
+ * this app, so join it rather than fetching the same release twice.
+ */
+export async function runCheckAppUpdate(win: BrowserWindow, appId: InstallableAppId): Promise<void> {
+  const full = checkUpdates.running()
+  if (full) return full
+  const meta = APP_META[appId]
+  if (!meta || !isInstallable(meta) || !visible(meta)) return
+  await checkOneApp(win, appId, meta, { ...appStates[appId] }, readConfig().allowPrereleaseApps)
+  // An opted-in app installs the update this check just found.
+  void runAutoUpdates(win)
+}
+
 async function doCheckUpdates(win: BrowserWindow): Promise<void> {
   const before = { ...appStates }
   // arcdps first: its core check is a single cheap md5 fetch, while the app
@@ -208,70 +298,7 @@ async function doCheckUpdates(win: BrowserWindow): Promise<void> {
     const appId = id as AppId
     if (!isInstallable(meta)) continue
     if (!visible(meta)) continue
-    // Don't touch an app that's mid-install: overwriting its status with
-    // 'checking'/'idle' hides the progress bar and re-shows the Update button.
-    if (isAppBusy(appStates[appId].status)) continue
-    const token = appWrites.begin()
-    setState(win, appId, { status: 'checking' }, true)
-    const platform = process.platform === 'win32' ? 'win' : 'linux'
-    const pattern = meta.assetPattern[platform]
-    let release: ReleaseInfo | null
-    let notice: string | undefined
-    if (meta.private) {
-      const checked = await resolvePrivateRelease({
-        appId, name: meta.name, repo: meta.repo, assetPattern: pattern,
-        token: githubToken, scopes: githubScopes, latch: privateAuthLatch,
-      })
-      release = checked.release
-      notice = checked.notice
-    } else {
-      const checked = await checkLatestRelease(meta.repo, pattern, { includePrerelease: allowPrereleaseApps || meta.prerelease === true, token: githubToken })
-      if (checked.kind === 'rate-limited') {
-        // A refused check learned nothing: keep the update the last good check
-        // found, and say why this one came back empty-handed.
-        const prev = before[appId]
-        release = prev?.latestVersion && prev.downloadUrl ? { version: prev.latestVersion, downloadUrl: prev.downloadUrl } : null
-        notice = rateLimitMessage(checked.resetAt, githubToken != null)
-      } else {
-        release = checked.kind === 'ok' ? checked.release : null
-      }
-    }
-    const detected = await detectInstalled(meta.name, meta.configDir)
-    // The fetches above took seconds. If the user hit Install or Update in that
-    // window this whole result is stale — bail before it can write the version
-    // it saw back over the one the install just recorded.
-    if (appWrites.touchedSince(token)(appId)) continue
-    // Kept in step with the downloadUrl set below: a check with no matching
-    // release must not leave an older asset name for install to pick up.
-    if (release?.assetName) assetNames[appId as InstallableAppId] = release.assetName
-    else delete assetNames[appId as InstallableAppId]
-    const cfg = readConfig()
-    const stored = cfg.apps[appId as InstallableAppId]?.installedVersion ?? null
-
-    // A generically-named AppImage (e.g. a manual `axivale.appimage`) yields the
-    // unknown-version sentinel. If that exact file is the current release asset,
-    // pin the installed version to the release and persist it so later checks are
-    // instant and the app tracks updates like every other one.
-    let installedVersion = resolveInstalledVersion(detected.version, stored)
-    if (
-      detected.version === INSTALLED_VERSION_UNKNOWN &&
-      detected.appImagePath &&
-      release &&
-      appImageMatchesAsset(detected.appImagePath, release.assetSize, release.assetDigest)
-    ) {
-      installedVersion = release.version
-      setInstalledVersion(appId as InstallableAppId, release.version)
-      writeAxiomVersionFile(meta.configDir, release.version)
-    } else if (detected.version !== INSTALLED_VERSION_UNKNOWN) {
-      setInstalledVersion(appId as InstallableAppId, installedVersion)
-    }
-    setState(win, appId, {
-      status: 'idle',
-      installedVersion,
-      latestVersion: release?.version ?? null,
-      downloadUrl: release?.downloadUrl ?? null,
-      notice,
-    }, true)
+    await checkOneApp(win, appId, meta, before[appId], allowPrereleaseApps)
   }
   lastCheckTime = Date.now()
 
@@ -626,6 +653,11 @@ export function registerIpcHandlers(win: BrowserWindow, onCheckComplete?: () => 
 
   ipcMain.handle('axiom:check-updates', async () => {
     await runCheckUpdates(win)
+    onCheckComplete?.()
+  })
+
+  ipcMain.handle('axiom:check-app-update', async (_e, appId: InstallableAppId) => {
+    await runCheckAppUpdate(win, appId)
     onCheckComplete?.()
   })
 

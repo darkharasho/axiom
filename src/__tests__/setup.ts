@@ -17,6 +17,7 @@ vi.stubGlobal('axiom', {
   getAutoStart: vi.fn().mockResolvedValue(false),
   setAutoStart: vi.fn().mockResolvedValue(undefined),
   checkUpdates: vi.fn().mockResolvedValue(undefined),
+  checkAppUpdate: vi.fn().mockResolvedValue(undefined),
   install: vi.fn().mockResolvedValue(undefined),
   setAutoUpdate: vi.fn().mockResolvedValue(undefined),
   launch: vi.fn().mockResolvedValue(undefined),

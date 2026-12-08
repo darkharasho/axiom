@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld('axiom', {
   checkUpdates: (): Promise<void> =>
     ipcRenderer.invoke('axiom:check-updates'),
 
+  checkAppUpdate: (appId: InstallableAppId): Promise<void> =>
+    ipcRenderer.invoke('axiom:check-app-update', appId),
+
   install: (appId: InstallableAppId): Promise<void> =>
     ipcRenderer.invoke('axiom:install', appId),
 
