@@ -1,8 +1,11 @@
 # Release Notes
 
-Version v0.11.0 — December 8, 2026
+Version v0.11.1 — December 30, 2026
 
-## Check One App for Updates
+## Opens Next to Your Tray on Linux
 
-- You can now check a single app for updates from its ⋯ menu, instead of rechecking everything. The row shows "Checking…" while it looks.
-- If that app has auto-update on and a new version turns up, it installs right away.
+- AxiOM no longer always pops up in the bottom-right corner on Linux. On KDE Plasma it now opens right by your system tray, whether your panel is on the top, bottom, left or right.
+- It handles floating and auto-hiding panels, display scaling, and more than one monitor.
+- On other Linux desktops it opens at the end of whichever edge your panel is on.
+
+NOTE: Outside KDE Plasma, AxiOM can't see exactly where the tray is, so it may not line up with the icon.
