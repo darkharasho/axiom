@@ -1,5 +1,7 @@
 import { BrowserWindow, screen, nativeImage } from 'electron'
 import path from 'path'
+import { findPlasmaTray } from './plasmaTray'
+import { anchorFromWorkArea, popupPosition } from './trayPlacement'
 
 const WINDOW_WIDTH = 360
 
@@ -51,11 +53,11 @@ export function createPopupWindow(): BrowserWindow {
   return win
 }
 
-export function showWindowNearTray(
+export async function showWindowNearTray(
   win: BrowserWindow,
   cursor: { x: number; y: number },
   trayBounds?: { x: number; y: number; width: number; height: number },
-): void {
+): Promise<void> {
   const { width: winW, height: winH } = win.getBounds()
   const display = screen.getDisplayNearestPoint(cursor)
   const workArea = display.workArea
@@ -79,9 +81,11 @@ export function showWindowNearTray(
     // Clamp so the window stays within the work area
     x = Math.max(workArea.x + MARGIN, Math.min(x, workArea.x + workArea.width - winW - MARGIN))
   } else {
-    // Linux / fallback: bottom-right corner
-    x = workArea.x + workArea.width - winW - MARGIN
-    y = workArea.y + workArea.height - winH - MARGIN
+    const tray = process.platform === 'linux'
+      ? await findPlasmaTray(screen.getAllDisplays().map((d) => d.bounds))
+      : null
+    if (win.isDestroyed()) return
+    ;({ x, y } = popupPosition(tray ?? anchorFromWorkArea(display), { width: winW, height: winH }))
   }
 
   win.setPosition(x, y, false)

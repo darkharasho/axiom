@@ -90,8 +90,8 @@ if (!gotSingleInstanceLock) {
 } else {
   app.on('second-instance', () => {
     if (win && tray) {
-      if (!win.isVisible()) showWindowNearTray(win, screen.getCursorScreenPoint(), tray.getBounds())
-      win.focus()
+      if (win.isVisible()) win.focus()
+      else void showWindowNearTray(win, screen.getCursorScreenPoint(), tray.getBounds())
       return
     }
     // Blocked/early-startup state: surface whatever window exists.
@@ -142,7 +142,7 @@ app.whenReady().then(async () => {
     if (win.isVisible()) {
       win.hide()
     } else {
-      showWindowNearTray(win, position, bounds)
+      void showWindowNearTray(win, position, bounds)
       if (Date.now() - getLastCheckTime() > TRAY_RECHECK_MS) {
         runCheckUpdates(win)
       }
@@ -150,7 +150,9 @@ app.whenReady().then(async () => {
   }
 
   tray.on('click', (_event: KeyboardEvent, bounds: Rectangle, position: Point) => {
-    toggleWindow(position, bounds)
+    // Linux reports every click at (0, 0), which would always pick the monitor
+    // at the origin; the cursor is the better hint there.
+    toggleWindow(process.platform === 'linux' ? screen.getCursorScreenPoint() : position, bounds)
   })
 
   tray.setContextMenu(Menu.buildFromTemplate([
